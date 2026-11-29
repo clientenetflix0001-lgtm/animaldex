@@ -32,6 +32,7 @@ import { geoInsertFragment } from './geoWrite.js';
 import { validateImageUpload } from './imageUpload.js';
 
 const LIFECYCLE_COLUMNS = ['media_kind', 'expires_at', 'paused_at'];
+const ACTIVE_SEARCH_COLUMNS = ['adoption_active_ms', 'adoption_active_since'];
 const IMAGE_DELETE_TABLE = 'adoption_image_deletions';
 const SCHEMA_RECHECK_MS = 60 * 1000;
 const WALL_SPECIES = new Set(['perro', 'gato', 'otro']);
@@ -71,6 +72,26 @@ function speciesConfirmedColumnReady(env) {
     return names.has('species_confirmed');
   });
 }
+
+/** Columnas de 023. Publicar, pausar y renovar siguen funcionando si todavía no se migró. */
+function adoptionSearchColumnsReady(env) {
+  return cachedSchemaCheck(env, '_adoptionActiveSearchColumns', async () => {
+    const res = await env.DB.prepare('PRAGMA table_info(alerts)').all();
+    const names = new Set((res.results || []).map((r) => String(r.name)));
+    return ACTIVE_SEARCH_COLUMNS.every((c) => names.has(c));
+  });
+}
+
+const RENEW_ACTIVE_SEARCH_SQL = `adoption_active_ms = CASE
+  WHEN adoption_active_since IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= ?
+    THEN COALESCE(adoption_active_ms, 0) + MAX(0, expires_at - adoption_active_since)
+  ELSE COALESCE(adoption_active_ms, 0)
+END,
+adoption_active_since = CASE
+  WHEN adoption_active_since IS NOT NULL AND paused_at IS NULL AND expires_at IS NOT NULL AND expires_at > ?
+    THEN adoption_active_since
+  ELSE ?
+END`;
 
 function tableReady(env, table) {
   return cachedSchemaCheck(env, `_adoptionTable_${table}`, async () => {
@@ -529,6 +550,7 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
       }
     }
     const confirmedColumn = await speciesConfirmedColumnReady(env);
+    const adoptionSearchReady = await adoptionSearchColumnsReady(env);
 
     let id = `alert-${now}-${Math.random().toString(36).slice(2, 8)}`;
     if (/^alert-[a-z0-9-]{12,70}$/i.test(requested)) id = requested;
@@ -546,12 +568,15 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
       admin1Code: place.admin1Code,
       admin2Code: place.admin2Code,
     });
+    const searchColumns = adoptionSearchReady ? ', adoption_active_ms, adoption_active_since' : '';
+    const searchPlaceholders = adoptionSearchReady ? ', ?, ?' : '';
+    const searchValues = adoptionSearchReady ? [0, now] : [];
     try {
       await deps.d1(
         env,
-        `INSERT INTO alerts (id, user_id, type, status, pet_name, species, breed, description, image, locality, province, country, event_date, created_at, renewed_at, sex, contact_whatsapp, contact_phone, media_kind, expires_at, paused_at${confirmedColumn ? ', species_confirmed' : ''}${geo.columns})
-         VALUES (?, ?, 'adoption', 'active', ?, ?, '', ?, ?, ?, ?, 'AR', ?, ?, ?, ?, ?, ?, ?, ?, NULL${confirmedColumn ? ', ?' : ''}${geo.placeholders})`,
-        [id, userId, petName, species, description, uploaded.url, place.locality, place.province, now, now, now, sex, contactWhatsapp, contactPhone, mediaKind, expiresAt, ...(confirmedColumn ? [speciesConfirmed] : []), ...geo.values]
+        `INSERT INTO alerts (id, user_id, type, status, pet_name, species, breed, description, image, locality, province, country, event_date, created_at, renewed_at, sex, contact_whatsapp, contact_phone, media_kind, expires_at, paused_at${confirmedColumn ? ', species_confirmed' : ''}${searchColumns}${geo.columns})
+         VALUES (?, ?, 'adoption', 'active', ?, ?, '', ?, ?, ?, ?, 'AR', ?, ?, ?, ?, ?, ?, ?, ?, NULL${confirmedColumn ? ', ?' : ''}${searchPlaceholders}${geo.placeholders})`,
+        [id, userId, petName, species, description, uploaded.url, place.locality, place.province, now, now, now, sex, contactWhatsapp, contactPhone, mediaKind, expiresAt, ...(confirmedColumn ? [speciesConfirmed] : []), ...searchValues, ...geo.values]
       );
     } catch (e) {
       const image = cloudflareImage({ media_kind: mediaKind, image: uploaded.url });
@@ -618,14 +643,42 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
     if (!(await adoptionLifecycleReady(env))) return json({ error: LIFECYCLE_UNAVAILABLE }, 503);
     if (row.resolved_at || row.status === 'resolved') return json({ error: 'La publicación ya fue finalizada' }, 400);
     const expired = row.expires_at != null && Number(row.expires_at) <= now;
+    const adoptionSearchReady = await adoptionSearchColumnsReady(env);
 
     if (action === 'pauseAdoptionPost') {
       if (row.expires_at == null) return json({ error: 'Esta publicación se administra desde Mis alertas.' }, 400);
       if (expired) return json({ error: 'La publicación ya está vencida. Renovala para volver a mostrarla.' }, 400);
-      await deps.d1(env, 'UPDATE alerts SET paused_at = ? WHERE id = ? AND paused_at IS NULL', [now, alertId]);
+      if (adoptionSearchReady) {
+        await deps.d1(
+          env,
+          `UPDATE alerts SET
+             paused_at = ?,
+             adoption_active_ms = CASE
+               WHEN adoption_active_since IS NOT NULL
+                 THEN COALESCE(adoption_active_ms, 0) + MAX(0, MIN(?, expires_at) - adoption_active_since)
+               ELSE COALESCE(adoption_active_ms, 0)
+             END,
+             adoption_active_since = NULL
+           WHERE id = ? AND paused_at IS NULL AND expires_at IS NOT NULL AND expires_at > ?`,
+          [now, now, alertId, now]
+        );
+      } else {
+        await deps.d1(env, 'UPDATE alerts SET paused_at = ? WHERE id = ? AND paused_at IS NULL', [now, alertId]);
+      }
     } else if (action === 'resumeAdoptionPost') {
       if (expired) return json({ error: 'La publicación está vencida. Renovala para volver a mostrarla.' }, 400);
-      await deps.d1(env, 'UPDATE alerts SET paused_at = NULL WHERE id = ?', [alertId]);
+      if (adoptionSearchReady && row.expires_at != null) {
+        await deps.d1(
+          env,
+          `UPDATE alerts SET
+             paused_at = NULL,
+             adoption_active_since = COALESCE(adoption_active_since, ?)
+           WHERE id = ? AND paused_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > ?`,
+          [now, alertId, now]
+        );
+      } else {
+        await deps.d1(env, 'UPDATE alerts SET paused_at = NULL WHERE id = ?', [alertId]);
+      }
     } else {
       if (row.expires_at == null) {
         // Alerta de adopción anterior a esta sección: misma regla que renewAlert.
@@ -634,11 +687,24 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
         await deps.d1(env, 'UPDATE alerts SET renewed_at = ?, renewal_notified_at = NULL, paused_at = NULL WHERE id = ?', [now, alertId]);
       } else {
         if (!expired) return json({ error: 'Podrás renovarla cuando termine el ciclo de 7 días.' }, 400);
-        await deps.d1(
-          env,
-          'UPDATE alerts SET renewed_at = ?, renewal_notified_at = NULL, expires_at = ?, paused_at = NULL WHERE id = ?',
-          [now, now + ADOPTION_CYCLE_MS, alertId]
-        );
+        if (adoptionSearchReady) {
+          const res = await env.DB.prepare(
+            `UPDATE alerts SET
+               renewed_at = ?,
+               renewal_notified_at = NULL,
+               expires_at = ?,
+               paused_at = NULL,
+               ${RENEW_ACTIVE_SEARCH_SQL}
+             WHERE id = ? AND expires_at IS NOT NULL AND expires_at <= ?`
+          ).bind(now, now + ADOPTION_CYCLE_MS, now, now, now, alertId, now).run();
+          void d1Changes(res);
+        } else {
+          await deps.d1(
+            env,
+            'UPDATE alerts SET renewed_at = ?, renewal_notified_at = NULL, expires_at = ?, paused_at = NULL WHERE id = ?',
+            [now, now + ADOPTION_CYCLE_MS, alertId]
+          );
+        }
       }
     }
     const loaded = await loadOne(env, deps, alertId, userId);
@@ -677,5 +743,11 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
 export async function renewAlertLifecycleSql(env, row, now) {
   if (!row || row.expires_at == null) return { sql: '', values: [] };
   if (!(await adoptionLifecycleReady(env))) return { sql: '', values: [] };
-  return { sql: ', expires_at = ?, paused_at = NULL', values: [now + ADOPTION_CYCLE_MS] };
+  if (!(await adoptionSearchColumnsReady(env))) {
+    return { sql: ', expires_at = ?, paused_at = NULL', values: [now + ADOPTION_CYCLE_MS] };
+  }
+  return {
+    sql: `, expires_at = ?, paused_at = NULL, ${RENEW_ACTIVE_SEARCH_SQL}`,
+    values: [now + ADOPTION_CYCLE_MS, now, now, now],
+  };
 }

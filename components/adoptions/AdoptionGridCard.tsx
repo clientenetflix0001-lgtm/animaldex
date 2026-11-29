@@ -41,6 +41,7 @@ function AdoptionGridCardInner({ alert, onToggleLike, onOpen, shareUrl, photoInd
   const avatar = alert.userAvatar ?? userFallbackAvatar(alert.username ?? 'usuario');
   const photo = convertImage(alert.image, 720, 74, 'cover');
   const title = gridTitle(alert);
+  const activeSearchLabel = alert.activeSearchLabel ? alert.activeSearchLabel.trim() : '';
 
   const share = useCallback(async () => {
     if (sharing) return;
@@ -100,6 +101,7 @@ function AdoptionGridCardInner({ alert, onToggleLike, onOpen, shareUrl, photoInd
         <Text style={styles.title} numberOfLines={2}>
           {title}
         </Text>
+        {activeSearchLabel ? <Text style={styles.activeSearch}>{activeSearchLabel}</Text> : null}
       </Pressable>
       <View style={styles.meta}>
         <Pressable style={styles.author} onPress={open} accessibilityRole="link">
@@ -167,6 +169,15 @@ function makeStyles(colors: ThemeColors, dark: boolean) {
       lineHeight: 18,
       paddingHorizontal: 6,
       paddingTop: 6,
+    },
+    activeSearch: {
+      color: dark ? '#71A9FF' : '#0866FF',
+      fontWeight: '700',
+      fontSize: 12,
+      lineHeight: 16,
+      textAlign: 'left',
+      paddingHorizontal: 6,
+      paddingTop: 1,
     },
     meta: {
       flexDirection: 'row',

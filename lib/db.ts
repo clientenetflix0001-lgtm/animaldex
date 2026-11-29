@@ -275,6 +275,7 @@ export interface ApiAlert {
   speciesConfirmed?: boolean | null;
   expiresAt?: number | null;
   pausedAt?: number | null;
+  activeSearchLabel?: string | null;
 }
 
 export interface ApiListing {

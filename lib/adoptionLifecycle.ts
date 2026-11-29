@@ -117,3 +117,64 @@ export function canResumeAdoptionPost(a: AdoptionLifecycleFields, now: number): 
 export function canPauseAdoptionPost(a: AdoptionLifecycleFields, now: number): boolean {
   return adoptionPostState(a, now) === 'active' && a.expiresAt != null;
 }
+
+export type AdoptionActiveSearchInput = {
+  type?: string | null;
+  status?: string | null;
+  mediaKind?: string | null;
+  expiresAt?: number | null;
+  pausedAt?: number | null;
+  resolvedAt?: number | null;
+  adoptionActiveMs?: number | null;
+  adoptionActiveSince?: number | null;
+};
+
+function finiteMs(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Etiqueta de tiempo de búsqueda activa para publicaciones web (foto o flyer).
+ * Una futura adopción exitosa congela el total dejando `adoption_active_since`
+ * en NULL y guardando el total cerrado en `adoption_active_ms`, en la misma
+ * escritura que registre ese hecho.
+ */
+export function adoptionActiveSearchLabel(input: AdoptionActiveSearchInput, now: number): string | null {
+  if (!input) return null;
+  if (input.type != null && input.type !== 'adoption') return null;
+  if (!parseAdoptionMediaKind(input.mediaKind)) return null;
+
+  const currentNow = finiteMs(now);
+  if (currentNow == null) return null;
+
+  const rawPrior = finiteMs(input.adoptionActiveMs);
+  const since = finiteMs(input.adoptionActiveSince);
+  if (rawPrior == null && since == null) return null;
+
+  const prior = rawPrior != null ? Math.max(0, rawPrior) : 0;
+  const expiresAt = finiteMs(input.expiresAt);
+  const pausedAt = finiteMs(input.pausedAt);
+  const resolvedAt = finiteMs(input.resolvedAt);
+  const statusIsActive = input.status == null || input.status === '' || input.status === 'active';
+
+  let openMs = 0;
+  if (since != null && (statusIsActive || resolvedAt != null)) {
+    let end = currentNow;
+    if (expiresAt != null && expiresAt < end) end = expiresAt;
+    if (pausedAt != null && pausedAt < end) end = pausedAt;
+    if (resolvedAt != null && resolvedAt < end) end = resolvedAt;
+    openMs = Math.max(0, end - since);
+  }
+
+  const total = prior + openMs;
+  if (!Number.isFinite(total) || total < 0) return null;
+
+  if (total < DAY_MS) {
+    return prior > 0 ? 'Buscando un hogar' : 'Hoy comienza a buscar un hogar';
+  }
+
+  const days = Math.floor(total / DAY_MS);
+  return days === 1 ? '1 día esperando un hogar' : `${days} días esperando un hogar`;
+}

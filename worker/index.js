@@ -39,6 +39,7 @@ import {
   processPendingImageDeletions,
   renewAlertLifecycleSql,
 } from './adoptionPosts.js';
+import { adoptionActiveSearchLabel } from '../lib/adoptionLifecycle.ts';
 import { alertWithinRadiusKm, boundingBox, localitiesMatch, validLatLng } from '../lib/feedGeo.ts';
 import { storageFilename, validateImageUpload } from './imageUpload.js';
 import {
@@ -1608,6 +1609,7 @@ const POST_SELECT = `
 // ============================================================
 
 function alertRow(r, viewerLiked) {
+  const now = Date.now();
   const renewedAt = r.renewed_at || r.created_at;
   return {
     id: r.id,
@@ -1645,6 +1647,19 @@ function alertRow(r, viewerLiked) {
     speciesConfirmed: Number(r.species_confirmed) === 1,
     expiresAt: r.expires_at ?? null,
     pausedAt: r.paused_at ?? null,
+    activeSearchLabel: adoptionActiveSearchLabel(
+      {
+        type: r.type,
+        status: r.status,
+        mediaKind: r.media_kind,
+        expiresAt: r.expires_at,
+        pausedAt: r.paused_at,
+        resolvedAt: r.resolved_at,
+        adoptionActiveMs: r.adoption_active_ms,
+        adoptionActiveSince: r.adoption_active_since,
+      },
+      now
+    ),
   };
 }
 
