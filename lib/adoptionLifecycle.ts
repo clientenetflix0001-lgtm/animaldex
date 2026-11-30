@@ -172,7 +172,7 @@ export function adoptionActiveSearchLabel(input: AdoptionActiveSearchInput, now:
   if (!Number.isFinite(total) || total < 0) return null;
 
   if (total < DAY_MS) {
-    return prior > 0 ? 'Buscando un hogar' : 'Hoy comienza a buscar un hogar';
+    return 'Buscando un hogar';
   }
 
   const days = Math.floor(total / DAY_MS);

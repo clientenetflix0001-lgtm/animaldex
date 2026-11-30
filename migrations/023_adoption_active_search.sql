@@ -4,6 +4,9 @@
 -- inicialización conservadora de abajo (solo filas web activas y visibles).
 -- El Worker ya publicado no referencia estas columnas: puede seguir
 -- insertando y actualizando mientras tanto.
+-- Después de desplegar el Worker nuevo, volver a ejecutar únicamente
+-- scripts/adopciones/inicializar-busqueda-activa.sql (sin repetir los ALTER)
+-- para cubrir publicaciones activas creadas en ese intervalo.
 
 ALTER TABLE alerts ADD COLUMN adoption_active_ms INTEGER;
 ALTER TABLE alerts ADD COLUMN adoption_active_since INTEGER;
