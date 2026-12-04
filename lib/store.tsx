@@ -1,8 +1,21 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Post, Comment, CURRENT_USER_ID } from './data';
-import { auth, db, setToken, loadToken, ApiUser, ApiPet, ApiPost, timeAgoMinutes } from './db';
+import {
+  auth,
+  db,
+  setToken,
+  loadToken,
+  getToken,
+  advanceSessionEpoch,
+  currentSessionEpoch,
+  sessionEpochCurrent,
+  ApiUser,
+  ApiPet,
+  ApiPost,
+  timeAgoMinutes,
+} from './db';
 import { isAdoptionsHost } from './adoptionsHost';
 import { unregisterThen } from './push';
 
@@ -101,16 +114,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [deletedPostIds, setDeletedPostIds] = useState<string[]>([]);
   const [editedCaptions, setEditedCaptions] = useState<Record<string, string>>({});
   const [pendingTagCode, setPendingTagCodeState] = useState<string | null>(null);
+  const sessionUserRef = useRef<string | null>(null);
+  const myStateSeq = useRef(0);
+  const sliceRev = useRef({ likes: 0, saves: 0, petFollows: 0, userFollows: 0, pets: 0 });
+
+  const rememberUser = (next: ApiUser | null) => {
+    const nextId = next?.id ?? null;
+    if (sessionUserRef.current && nextId && sessionUserRef.current !== nextId) {
+      advanceSessionEpoch();
+    }
+    sessionUserRef.current = nextId;
+    setUser(next);
+  };
+
+  const touchSlice = (key: keyof typeof sliceRev.current) => {
+    sliceRev.current[key] += 1;
+  };
 
   const loadMyState = useCallback(async () => {
+    await loadToken();
+    const epoch = currentSessionEpoch();
+    const userId = sessionUserRef.current;
+    if (!getToken() || !userId) return;
+    const seq = ++myStateSeq.current;
+    const rev = { ...sliceRev.current };
     try {
       const { state } = await db.myState();
-      setLikedPosts(state.likedPosts);
-      setSavedPosts(state.savedPosts);
-      setFollowedPets(state.followedPets);
-      setFollowedUsers(state.followedUsers);
-      setMyPets(state.myPets);
-    } catch {}
+      if (seq !== myStateSeq.current) return;
+      if (!sessionEpochCurrent(epoch)) return;
+      if (sessionUserRef.current !== userId) return;
+      if (!getToken()) return;
+      if (sliceRev.current.likes === rev.likes) setLikedPosts(state.likedPosts);
+      if (sliceRev.current.saves === rev.saves) setSavedPosts(state.savedPosts);
+      if (sliceRev.current.petFollows === rev.petFollows) setFollowedPets(state.followedPets);
+      if (sliceRev.current.userFollows === rev.userFollows) setFollowedUsers(state.followedUsers);
+      if (sliceRev.current.pets === rev.pets) setMyPets(state.myPets);
+    } catch {
+      // Una sesión que ya cambió no debe recibir el error de la solicitud vieja.
+    }
   }, []);
 
   // Restaurar sesión al abrir
@@ -121,7 +162,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         token = await loadToken();
         if (token) {
           const { user: u } = await auth.me();
-          setUser(u);
+          rememberUser(u);
           setVerifiedPhoneState(u.verifiedPhone);
         }
       } catch {
@@ -164,7 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (identifier: string, password: string) => {
     const res = await auth.login(identifier, password);
     await setToken(res.token);
-    setUser(res.user);
+    rememberUser(res.user);
     setVerifiedPhoneState(res.user.verifiedPhone);
     await loadMyState();
   }, [loadMyState]);
@@ -172,8 +213,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const register = useCallback(async (username: string, name: string, password: string) => {
     const res = await auth.register(username, name, password);
     await setToken(res.token);
-    setUser(res.user);
+    rememberUser(res.user);
     setVerifiedPhoneState(res.user.verifiedPhone);
+    touchSlice('pets');
+    touchSlice('likes');
+    touchSlice('saves');
+    touchSlice('petFollows');
+    touchSlice('userFollows');
     setMyPets([]);
     setLikedPosts([]);
     setSavedPosts([]);
@@ -183,8 +229,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const applyNewSession = useCallback(async (res: { token: string; user: ApiUser }) => {
     await setToken(res.token);
-    setUser(res.user);
+    rememberUser(res.user);
     setVerifiedPhoneState(res.user.verifiedPhone);
+    touchSlice('pets');
+    touchSlice('likes');
+    touchSlice('saves');
+    touchSlice('petFollows');
+    touchSlice('userFollows');
     setMyPets([]);
     setLikedPosts([]);
     setSavedPosts([]);
@@ -209,7 +260,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch {}
     });
     await setToken(null);
-    setUser(null);
+    rememberUser(null);
+    touchSlice('pets');
+    touchSlice('likes');
+    touchSlice('saves');
+    touchSlice('petFollows');
+    touchSlice('userFollows');
     setMyPets([]);
     setLikedPosts([]);
     setSavedPosts([]);
@@ -222,7 +278,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async () => {
     try {
       const { user: u } = await auth.me();
-      setUser(u);
+      rememberUser(u);
       setVerifiedPhoneState(u.verifiedPhone);
     } catch {}
   }, []);
@@ -235,6 +291,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
 
   const toggleLike = useCallback((id: string) => {
+    touchSlice('likes');
     setLikedPosts((a) => {
       const next = toggleIn(a, id);
       db.like(id, next.includes(id)).catch(() => {});
@@ -243,6 +300,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleSave = useCallback((id: string) => {
+    touchSlice('saves');
     setSavedPosts((a) => {
       const next = toggleIn(a, id);
       db.save(id, next.includes(id)).catch(() => {});
@@ -251,6 +309,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleFollowPet = useCallback((id: string) => {
+    touchSlice('petFollows');
     setFollowedPets((a) => {
       const next = toggleIn(a, id);
       db.follow('pet', id, next.includes(id)).catch(() => {});
@@ -259,6 +318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleFollowUser = useCallback((id: string) => {
+    touchSlice('userFollows');
     setFollowedUsers((a) => {
       const next = toggleIn(a, id);
       db.follow('user', id, next.includes(id)).catch(() => {});

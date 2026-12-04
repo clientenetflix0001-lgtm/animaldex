@@ -7,7 +7,7 @@ import { View, Text, StyleSheet, FlatList, Pressable, ActivityIndicator, Modal, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { db, type ApiAlert } from '../../lib/db';
+import { currentSessionEpoch, db, loadToken, sessionEpochCurrent, type ApiAlert } from '../../lib/db';
 import { useStore } from '../../lib/store';
 import { useGuestAccess } from '../../lib/guestAccess';
 import { useAppTheme, type ThemeColors, spacing } from '../../lib/theme';
@@ -63,6 +63,7 @@ export default function AdoptionsWallScreen() {
   const pendingRefresh = useRef<'mine' | 'created' | null>(null);
   const cityRef = useRef(city);
   cityRef.current = city;
+  const viewerRef = useRef<string | null | undefined>(undefined);
   const refreshQuietRef = useRef<(reason: 'mine' | 'created') => void>(() => {});
   const loadRef = useRef<(before?: number) => Promise<void>>(async () => {});
   const reloadAfter = useRef(false);
@@ -87,20 +88,32 @@ export default function AdoptionsWallScreen() {
       }
       loadingRef.current = true;
       if (before) setLoadingMore(true);
+      let epoch = currentSessionEpoch();
       try {
         const prefetched = before ? null : takeAdoptionWallPrefetch(city);
-        let res;
-        try {
-          res = prefetched ? await prefetched : await db.adoptionWall(city, before, PAGE);
-        } catch (err) {
-          if (!prefetched) throw err;
+        let res: { alerts: ApiAlert[]; hasMore: boolean } | null = null;
+        if (prefetched) {
+          try {
+            const wrapped = await prefetched;
+            if (sessionEpochCurrent(wrapped.epoch)) {
+              res = wrapped.page;
+              epoch = wrapped.epoch;
+            }
+          } catch {
+            res = null;
+          }
+        }
+        if (!res) {
+          await loadToken();
+          epoch = currentSessionEpoch();
           res = await db.adoptionWall(city, before, PAGE);
         }
-        if (cityRef.current !== city) return;
+        if (!sessionEpochCurrent(epoch) || cityRef.current !== city) return;
         setAlerts((prev) => (before ? [...prev, ...res.alerts.filter((a) => !prev.some((p) => p.id === a.id))] : res.alerts));
         setHasMore(res.hasMore);
         setError(null);
       } catch (e: any) {
+        if (!sessionEpochCurrent(epoch)) return;
         if (!before) setError(e?.message || 'No pudimos cargar las publicaciones.');
       } finally {
         loadingRef.current = false;
@@ -125,11 +138,14 @@ export default function AdoptionsWallScreen() {
         return;
       }
       loadingRef.current = true;
+      let epoch = currentSessionEpoch();
       try {
         const loaded = Math.max(PAGE, alertsRef.current.length);
         const limit = Math.min(WALL_REFRESH_MAX, loaded);
+        await loadToken();
+        epoch = currentSessionEpoch();
         const res = await db.adoptionWall(city, undefined, limit);
-        if (cityRef.current !== city) return;
+        if (!sessionEpochCurrent(epoch) || cityRef.current !== city) return;
         setAlerts(res.alerts);
         setHasMore(res.hasMore);
         if (reason === 'created') setError(null);
@@ -164,6 +180,11 @@ export default function AdoptionsWallScreen() {
   }, [navigation, city]);
 
   useEffect(() => {
+    const viewer = user?.id ?? null;
+    if (viewerRef.current !== undefined && viewerRef.current !== viewer) {
+      setAlerts((prev) => prev.map((alert) => (alert.isLiked ? { ...alert, isLiked: false } : alert)));
+    }
+    viewerRef.current = viewer;
     setLoading(true);
     setSpecies('all');
     fillAttempts.current = 0;

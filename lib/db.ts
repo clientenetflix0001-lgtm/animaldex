@@ -16,6 +16,22 @@ const TOKEN_KEY = 'animaldex-session-token';
 let sessionToken: string | null = null;
 let tokenLoaded = false;
 let tokenPromise: Promise<string | null> | null = null;
+// Cambia cuando se reemplazan las credenciales, no cuando solo cambia el id.
+// Restaurar el token ya guardado no la incrementa: es la misma sesión.
+let sessionEpoch = 0;
+
+export function currentSessionEpoch(): number {
+  return sessionEpoch;
+}
+
+export function sessionEpochCurrent(epoch: number): boolean {
+  return epoch === sessionEpoch;
+}
+
+/** Otra cuenta reemplazó a la anterior sin pasar otra vez por setToken. */
+export function advanceSessionEpoch(): void {
+  sessionEpoch += 1;
+}
 
 export function loadToken(): Promise<string | null> {
   if (tokenLoaded) return Promise.resolve(sessionToken);
@@ -50,6 +66,7 @@ async function readStoredToken(): Promise<string | null> {
 }
 
 export async function setToken(token: string | null): Promise<void> {
+  if (token !== sessionToken) sessionEpoch += 1;
   sessionToken = token;
   tokenLoaded = true;
   try {

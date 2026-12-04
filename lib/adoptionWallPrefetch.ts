@@ -2,7 +2,7 @@
 // en paralelo con las fuentes y la sesión. Solo en el listado público del
 // subdominio. Una página de detalle no dispara esta consulta.
 import { Platform } from 'react-native';
-import { db, type ApiAlert } from './db';
+import { currentSessionEpoch, db, loadToken, type ApiAlert } from './db';
 import { isAdoptionsHost, stripAdoptionsPrefix } from './adoptionsHost';
 import { adoptionLocalityBySlug } from './adoptionLocalities';
 
@@ -11,10 +11,16 @@ const MAX_AGE_MS = 20000;
 
 export type AdoptionWallPage = { alerts: ApiAlert[]; hasMore: boolean };
 
+export type AdoptionWallPrefetch = {
+  page: AdoptionWallPage;
+  /** Generación de las credenciales con las que salió la solicitud. */
+  epoch: number;
+};
+
 type Slot = {
   city: string;
   at: number;
-  promise: Promise<AdoptionWallPage>;
+  promise: Promise<AdoptionWallPrefetch>;
 };
 
 let slot: Slot | null = null;
@@ -28,9 +34,14 @@ export function catalogCitySlugFromLocation(): string | null {
   return adoptionLocalityBySlug(parts[0])?.slug ?? null;
 }
 
-export function prefetchAdoptionWall(city: string): Promise<AdoptionWallPage> {
+export function prefetchAdoptionWall(city: string): Promise<AdoptionWallPrefetch> {
   if (slot && slot.city === city && Date.now() - slot.at < MAX_AGE_MS) return slot.promise;
-  const promise = db.adoptionWall(city, undefined, PAGE);
+  const promise = (async () => {
+    await loadToken();
+    const epoch = currentSessionEpoch();
+    const page = await db.adoptionWall(city, undefined, PAGE);
+    return { page, epoch };
+  })();
   slot = { city, at: Date.now(), promise };
   promise.catch(() => {
     if (slot?.promise === promise) slot = null;
@@ -39,7 +50,7 @@ export function prefetchAdoptionWall(city: string): Promise<AdoptionWallPage> {
 }
 
 /** La usa el muro una sola vez. Un regreso o un refresco piden datos nuevos. */
-export function takeAdoptionWallPrefetch(city: string): Promise<AdoptionWallPage> | null {
+export function takeAdoptionWallPrefetch(city: string): Promise<AdoptionWallPrefetch> | null {
   if (!slot || slot.city !== city || Date.now() - slot.at > MAX_AGE_MS) {
     if (slot && Date.now() - slot.at > MAX_AGE_MS) slot = null;
     return null;
