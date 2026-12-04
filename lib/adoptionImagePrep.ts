@@ -27,6 +27,11 @@ export class AdoptionImageError extends Error {
   }
 }
 
+const READ_MESSAGE = 'No pudimos leer esta imagen. Intentá seleccionarla nuevamente.';
+const PROCESS_MESSAGE = 'No pudimos procesar la imagen. Volvé a intentarlo.';
+const FORMAT_MESSAGE = 'Elegí una imagen JPG, PNG o WebP.';
+const UPLOAD_MESSAGE = 'No pudimos subir la imagen. Revisá tu conexión e intentá nuevamente.';
+
 export async function prepareAdoptionImage(
   asset: ImagePickerAsset,
   kind: AdoptionImageKind
@@ -44,7 +49,10 @@ export function explainAdoptionImageError(error: unknown, phase: 'read' | 'uploa
   const message = error instanceof Error ? error.message : '';
   const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 0;
   if (/failed to read the selected media|ERR_FILE_READER|operation failed/i.test(message)) {
-    return 'No pudimos leer el archivo en el navegador. Tocá Reintentar. Si vuelve a fallar, elegí una foto JPG o PNG más liviana.';
+    return READ_MESSAGE;
+  }
+  if (/unsupported file type/i.test(message)) {
+    return READ_MESSAGE;
   }
   if (status === 401 || /inici[aá] sesi[oó]n|sesi[oó]n venc/i.test(message)) {
     return 'Tu sesión no está activa. Entrá de nuevo y publicá. La foto sigue seleccionada.';
@@ -58,14 +66,10 @@ export function explainAdoptionImageError(error: unknown, phase: 'read' | 'uploa
     return 'La carga de imágenes no respondió. Tocá Publicar de nuevo. La foto sigue seleccionada.';
   }
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
-    return phase === 'upload'
-      ? 'No hay conexión para subir la foto. Revisá la red y tocá Publicar. La foto sigue seleccionada.'
-      : 'No pudimos leer la foto. Tocá Reintentar o elegí otra.';
+    return phase === 'upload' ? UPLOAD_MESSAGE : READ_MESSAGE;
   }
-  if (message) return message;
-  return phase === 'upload'
-    ? 'No se pudo publicar. Probá de nuevo. La foto sigue seleccionada.'
-    : 'No se pudo preparar la imagen. Tocá Reintentar o elegí otra.';
+  if (phase === 'upload') return message || UPLOAD_MESSAGE;
+  return PROCESS_MESSAGE;
 }
 
 async function readPickedBlob(asset: ImagePickerAsset): Promise<Blob> {
@@ -81,7 +85,7 @@ async function readPickedBlob(asset: ImagePickerAsset): Promise<Blob> {
     return file.slice(0, file.size, file.type || asset.mimeType || 'application/octet-stream');
   }
   if (!asset.uri) {
-    throw new AdoptionImageError('read', 'No pudimos leer la foto seleccionada. Elegila de nuevo.');
+    throw new AdoptionImageError('read', READ_MESSAGE);
   }
   if (isHeic(asset.mimeType, asset.fileName, asset.uri)) {
     throw new AdoptionImageError('format', 'Este navegador no lee fotos HEIC. Elegí una JPG o PNG.');
@@ -90,10 +94,10 @@ async function readPickedBlob(asset: ImagePickerAsset): Promise<Blob> {
   try {
     response = await fetch(asset.uri);
   } catch {
-    throw new AdoptionImageError('read', 'No pudimos leer la foto seleccionada. Tocá Reintentar o elegí otra.');
+    throw new AdoptionImageError('read', READ_MESSAGE);
   }
   if (!response.ok) {
-    throw new AdoptionImageError('read', 'No pudimos leer la foto seleccionada. Tocá Reintentar o elegí otra.');
+    throw new AdoptionImageError('read', READ_MESSAGE);
   }
   const blob = await response.blob();
   if (blob.size <= 0) throw new AdoptionImageError('read', 'El archivo seleccionado está vacío. Elegí otra foto.');
@@ -108,47 +112,179 @@ function isHeic(mime?: string | null, name?: string | null, extra?: string | nul
   return text.includes('heic') || text.includes('heif');
 }
 
-async function blobToJpeg(blob: Blob, kind: AdoptionImageKind): Promise<string> {
-  let bitmap: ImageBitmap;
+type SniffedImage = 'jpeg' | 'png' | 'webp' | 'gif' | 'heic' | 'unknown';
+
+function sniffImage(bytes: Uint8Array): SniffedImage {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpeg';
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'gif';
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return 'webp';
+  }
+  if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    let brand = '';
+    for (let i = 8; i < 12; i += 1) brand += String.fromCharCode(bytes[i]);
+    brand = brand.toLowerCase();
+    if (brand.startsWith('hei') || brand === 'hevc' || brand === 'mif1' || brand === 'msf1') return 'heic';
+  }
+  return 'unknown';
+}
+
+function mimeFor(kind: SniffedImage, fallback: string): string {
+  if (kind === 'jpeg') return 'image/jpeg';
+  if (kind === 'png') return 'image/png';
+  if (kind === 'webp') return 'image/webp';
+  if (kind === 'gif') return 'image/gif';
+  return fallback || 'application/octet-stream';
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return new Uint8Array(await blob.arrayBuffer());
+    } catch (error) {
+      last = error;
+      if (attempt === 0) await wait(150);
+    }
+  }
+  throw last;
+}
+
+type Drawable = {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  close?: () => void;
+  revoke?: () => void;
+};
+
+async function decodeBitmap(blob: Blob): Promise<ImageBitmap | null> {
+  const attempts: Array<ImageBitmapOptions | undefined> = [
+    { imageOrientation: 'from-image' } as ImageBitmapOptions,
+    undefined,
+  ];
+  for (let attempt = 0; attempt < attempts.length; attempt += 1) {
+    try {
+      const options = attempts[attempt];
+      const bitmap = options ? await createImageBitmap(blob, options) : await createImageBitmap(blob);
+      if (bitmap.width > 0 && bitmap.height > 0) return bitmap;
+      bitmap.close?.();
+    } catch {
+      if (attempt === 0) await wait(120);
+    }
+  }
+  return null;
+}
+
+function loadHtmlImage(blob: Blob): Promise<Drawable> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    const fail = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('image-element-decode'));
+    };
+    image.onload = () => {
+      if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+        fail();
+        return;
+      }
+      resolve({
+        source: image,
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+        revoke: () => URL.revokeObjectURL(url),
+      });
+    };
+    image.onerror = fail;
+    image.src = url;
+  });
+}
+
+async function decodeDrawable(blob: Blob): Promise<Drawable | null> {
+  const bitmap = await decodeBitmap(blob);
+  if (bitmap) {
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      close: () => bitmap.close?.(),
+    };
+  }
+  if (typeof Image === 'undefined') return null;
   try {
-    bitmap = await createImageBitmap(blob);
+    return await loadHtmlImage(blob);
   } catch {
-    throw new AdoptionImageError(
-      'format',
-      'No pudimos abrir esta imagen. Elegí una foto JPG, PNG o WebP.'
-    );
+    return null;
+  }
+}
+
+async function blobToJpeg(blob: Blob, kind: AdoptionImageKind): Promise<string> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBlobBytes(blob);
+  } catch {
+    throw new AdoptionImageError('read', READ_MESSAGE);
+  }
+  if (bytes.byteLength <= 0) {
+    throw new AdoptionImageError('read', 'El archivo seleccionado está vacío. Elegí otra foto.');
+  }
+  if (bytes.byteLength > READ_LIMIT_BYTES) {
+    throw new AdoptionImageError('size', 'La imagen pesa más de 25 MB. Elegí una más chica.');
+  }
+  const sniffed = sniffImage(bytes);
+  if (sniffed === 'heic' || isHeic(blob.type)) {
+    throw new AdoptionImageError('format', 'Este navegador no lee fotos HEIC. Elegí una JPG o PNG.');
+  }
+  const stable = new Blob([bytes], { type: mimeFor(sniffed, blob.type) });
+  const drawable = await decodeDrawable(stable);
+  if (!drawable) {
+    const supported = sniffed === 'jpeg' || sniffed === 'png' || sniffed === 'webp' || sniffed === 'gif';
+    throw new AdoptionImageError(supported ? 'process' : 'format', supported ? PROCESS_MESSAGE : FORMAT_MESSAGE);
   }
   try {
     const sides = [MAX_SIDE[kind], 1600, 1280];
     const qualities = [QUALITY[kind], 0.72, 0.58];
     let last = '';
     for (let i = 0; i < sides.length; i += 1) {
-      last = drawJpeg(bitmap, sides[i], qualities[i]);
+      last = drawJpeg(drawable, sides[i], qualities[i]);
       if (last.length <= MAX_JPEG_BASE64) return last;
     }
     throw new AdoptionImageError('size', 'La imagen sigue siendo demasiado grande después de achicarla. Elegí otra.');
   } catch (error) {
     if (error instanceof AdoptionImageError) throw error;
-    throw new AdoptionImageError('process', 'No se pudo preparar la imagen en este navegador. Tocá Reintentar o elegí otra.');
+    throw new AdoptionImageError('process', PROCESS_MESSAGE);
   } finally {
-    bitmap.close?.();
+    drawable.close?.();
+    drawable.revoke?.();
   }
 }
 
-function drawJpeg(bitmap: ImageBitmap, maxSide: number, quality: number): string {
-  const longest = Math.max(bitmap.width, bitmap.height, 1);
+function drawJpeg(drawable: Drawable, maxSide: number, quality: number): string {
+  const longest = Math.max(drawable.width, drawable.height, 1);
   const scale = Math.min(1, maxSide / longest);
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const width = Math.max(1, Math.round(drawable.width * scale));
+  const height = Math.max(1, Math.round(drawable.height * scale));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new AdoptionImageError('process', 'No se pudo preparar la imagen en este navegador.');
-  ctx.drawImage(bitmap, 0, 0, width, height);
+  if (!ctx) throw new AdoptionImageError('process', PROCESS_MESSAGE);
+  ctx.drawImage(drawable.source, 0, 0, width, height);
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
   if (!dataUrl.startsWith('data:image/jpeg')) {
-    throw new AdoptionImageError('process', 'No se pudo convertir la imagen a JPEG.');
+    throw new AdoptionImageError('process', PROCESS_MESSAGE);
   }
   return dataUrl;
 }
@@ -172,5 +308,5 @@ async function prepareWithManipulator(
   } catch {
     // El camino web no llega acá. En nativo, el mensaje de abajo es el de lectura.
   }
-  throw new AdoptionImageError('read', 'No pudimos leer la foto seleccionada. Elegila de nuevo.');
+  throw new AdoptionImageError('read', READ_MESSAGE);
 }

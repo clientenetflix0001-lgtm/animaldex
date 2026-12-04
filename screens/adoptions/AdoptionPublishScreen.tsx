@@ -75,6 +75,7 @@ export default function AdoptionPublishScreen() {
   const publishingRef = useRef(false);
   const requestIdRef = useRef('');
   const startedRef = useRef(false);
+  const pickGenRef = useRef(0);
 
   useEffect(() => {
     if (!user || startedRef.current) return;
@@ -85,20 +86,23 @@ export default function AdoptionPublishScreen() {
   const kind: AdoptionImageKind = source === 'flyer' ? 'flyer' : 'photo';
 
   const preparePicked = useCallback(async (asset: ImagePicker.ImagePickerAsset, next: Source) => {
+    const gen = ++pickGenRef.current;
     setPreparing(true);
     setError(null);
     setRetryPick({ asset, source: next });
     try {
       const prepared = await prepareAdoptionImage(asset, next === 'flyer' ? 'flyer' : 'photo');
+      if (gen !== pickGenRef.current) return;
       requestIdRef.current = newAdoptionRequestId();
       setSource(next);
       setImage(prepared);
       if (next === 'flyer') setFlyerSpecies(null);
       setRetryPick(null);
     } catch (e: unknown) {
+      if (gen !== pickGenRef.current) return;
       setError(explainAdoptionImageError(e, 'read'));
     } finally {
-      setPreparing(false);
+      if (gen === pickGenRef.current) setPreparing(false);
     }
   }, []);
 
@@ -115,6 +119,8 @@ export default function AdoptionPublishScreen() {
   }, [preparePicked]);
 
   const reset = useCallback(() => {
+    pickGenRef.current += 1;
+    setPreparing(false);
     setSource(null);
     setImage(null);
     setFlyerSpecies(null);
