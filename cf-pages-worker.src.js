@@ -399,6 +399,22 @@ function adoptionPostPublicUrl(place, alertId) {
   return `${ADOPTIONS_ORIGIN}/${place.slug}/${encodeURIComponent(alertId)}`;
 }
 
+// Descripción pública de la publicación para og:description y twitter:description.
+// 200 code points: WhatsApp y Facebook muestran alrededor de ese largo.
+// Array.from no parte un emoji en el medio. Si se corta, se hace en un espacio.
+function adoptionOgDescription(raw, fallback) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!text) return fallback;
+  const limit = 200;
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  let cut = chars.slice(0, limit).join('');
+  const lastSpace = cut.lastIndexOf(' ');
+  if (lastSpace >= 140) cut = cut.slice(0, lastSpace);
+  cut = cut.replace(/[\s.,;:]+$/u, '');
+  return `${cut}…`;
+}
+
 async function buildOgMeta(request, env, url) {
   const origin = PUBLIC_WEB_ORIGIN;
   const pathname = url.pathname;
@@ -509,10 +525,16 @@ async function buildOgMeta(request, env, url) {
       } else if (a.type === 'adoption') {
         if (name) {
           title = `💜 ${name} está buscando una familia`;
-          description = `${user} publicó a ${name} en adopción${inLoc}. Conocé su historia y ayudala/o a encontrar una familia.`;
+          description = adoptionOgDescription(
+            a.description,
+            `${user} publicó a ${name} en adopción${inLoc}. Conocé su historia y ayudala/o a encontrar una familia.`
+          );
         } else {
           title = `💜 ${user} publicó una mascota en adopción`;
-          description = `${user} publicó una mascota en adopción${inLoc}. Conocé su historia y ayudala/o a encontrar una familia.`;
+          description = adoptionOgDescription(
+            a.description,
+            `${user} publicó una mascota en adopción${inLoc}. Conocé su historia y ayudala/o a encontrar una familia.`
+          );
         }
       }
       meta = {
