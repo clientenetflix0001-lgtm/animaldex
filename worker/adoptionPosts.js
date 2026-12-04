@@ -467,20 +467,25 @@ export async function handlePublicAdoptionAction(env, request, body, action, now
   if (action === 'adoptionWall') {
     const place = cityPlace(body);
     if (!place) return json({ error: 'Localidad no habilitada' }, 404);
-    const territorial = await deps.requestTerritoryCondition(
-      env,
-      'alerts',
-      'a',
-      { placeId: place.placeId, territoryScope: 'locality' },
-      place.locality,
-      place.province
-    );
-    if (!territorial) return json({ error: 'Localidad no habilitada' }, 404);
     const before = Number(body.before) || now + 1000;
     const limit = Math.min(Number(body.limit) || 12, 30);
-    const viewerId = await deps.authUser(request, env, body);
-    const visibility = await alertVisibilitySql(env, 'a', now);
-    const reported = (await tableReady(env, 'content_reports'))
+    // Territorio, sesión, vigencia y la tabla de reportes no dependen entre sí.
+    // En serie, cada ida a D1 alarga el muro antes de la consulta principal.
+    const [territorial, viewerId, visibility, reportsReady] = await Promise.all([
+      deps.requestTerritoryCondition(
+        env,
+        'alerts',
+        'a',
+        { placeId: place.placeId, territoryScope: 'locality' },
+        place.locality,
+        place.province
+      ),
+      deps.authUser(request, env, body),
+      alertVisibilitySql(env, 'a', now),
+      tableReady(env, 'content_reports'),
+    ]);
+    if (!territorial) return json({ error: 'Localidad no habilitada' }, 404);
+    const reported = reportsReady
       ? ` AND (SELECT COUNT(DISTINCT cr.user_id) FROM content_reports cr
                WHERE cr.target_type = 'alert' AND cr.target_id = a.id) < ${ADOPTION_REPORT_HIDE_THRESHOLD}`
       : '';

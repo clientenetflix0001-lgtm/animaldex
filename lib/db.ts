@@ -15,13 +15,25 @@ const TOKEN_KEY = 'animaldex-session-token';
 
 let sessionToken: string | null = null;
 let tokenLoaded = false;
+let tokenPromise: Promise<string | null> | null = null;
 
-export async function loadToken(): Promise<string | null> {
+export function loadToken(): Promise<string | null> {
+  if (tokenLoaded) return Promise.resolve(sessionToken);
+  if (!tokenPromise) {
+    tokenPromise = readStoredToken().finally(() => {
+      tokenPromise = null;
+    });
+  }
+  return tokenPromise;
+}
+
+async function readStoredToken(): Promise<string | null> {
   if (tokenLoaded) return sessionToken;
-  tokenLoaded = true;
   try {
     sessionToken = await AsyncStorage.getItem(TOKEN_KEY);
   } catch {}
+  // setToken pudo ganar mientras se leía el almacenamiento.
+  if (tokenLoaded) return sessionToken;
   if (!sessionToken) {
     const fromCookie = readWebSessionCookie();
     if (fromCookie) {
@@ -33,6 +45,7 @@ export async function loadToken(): Promise<string | null> {
   } else {
     writeWebSessionCookie(sessionToken);
   }
+  tokenLoaded = true;
   return sessionToken;
 }
 

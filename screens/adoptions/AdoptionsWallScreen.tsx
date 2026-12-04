@@ -19,9 +19,11 @@ import {
 } from '../../lib/adoptionSpeciesFilter';
 import { adoptionPostShareUrl } from '../../components/adoptions/useAdoptionPostActions';
 import { consumeAdoptionWallRefresh } from '../../lib/adoptionWallRefresh';
+import { takeAdoptionWallPrefetch } from '../../lib/adoptionWallPrefetch';
 import { AdoptionAccountPrompt } from '../../components/adoptions/AdoptionAccountPrompt';
 import { AdoptionsHeader } from '../../components/adoptions/AdoptionsHeader';
 import { AdoptionGridCard } from '../../components/adoptions/AdoptionGridCard';
+import { AdoptionWallSkeleton } from '../../components/adoptions/AdoptionsBootShell';
 
 type Rt = RouteProp<RootStackParamList, 'AdoptionsWall'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -52,6 +54,8 @@ export default function AdoptionsWallScreen() {
   const [askAccount, setAskAccount] = useState(false);
   const [species, setSpecies] = useState<AdoptionSpeciesFilter>('all');
   const [photoLimit, setPhotoLimit] = useState(4);
+  const [firstPhotoReady, setFirstPhotoReady] = useState(false);
+  const onFirstPhotoSettled = useCallback(() => setFirstPhotoReady(true), []);
   const alertsRef = useRef(alerts);
   alertsRef.current = alerts;
   const loadingRef = useRef(false);
@@ -84,7 +88,14 @@ export default function AdoptionsWallScreen() {
       loadingRef.current = true;
       if (before) setLoadingMore(true);
       try {
-        const res = await db.adoptionWall(city, before, PAGE);
+        const prefetched = before ? null : takeAdoptionWallPrefetch(city);
+        let res;
+        try {
+          res = prefetched ? await prefetched : await db.adoptionWall(city, before, PAGE);
+        } catch (err) {
+          if (!prefetched) throw err;
+          res = await db.adoptionWall(city, before, PAGE);
+        }
         if (cityRef.current !== city) return;
         setAlerts((prev) => (before ? [...prev, ...res.alerts.filter((a) => !prev.some((p) => p.id === a.id))] : res.alerts));
         setHasMore(res.hasMore);
@@ -140,6 +151,7 @@ export default function AdoptionsWallScreen() {
 
   useEffect(() => {
     setPhotoLimit(4);
+    setFirstPhotoReady(false);
   }, [city, species]);
 
   useEffect(() => {
@@ -252,7 +264,9 @@ export default function AdoptionsWallScreen() {
     hasMore &&
     !error &&
     fillAttempts.current < FILTER_FILL_CAP;
-  const empty = loading || loadingMore || fillingFilter ? (
+  const empty = alerts.length === 0 && loading && !error ? (
+    <AdoptionWallSkeleton dark={scheme === 'dark'} surface={colors.surface} />
+  ) : loading || loadingMore || fillingFilter ? (
     <ActivityIndicator style={styles.loader} color={colors.primary} size="large" />
   ) : (
     <View style={styles.empty}>
@@ -285,12 +299,14 @@ export default function AdoptionsWallScreen() {
               photoIndex={index}
               loadPhoto={index < photoLimit}
               photoPriority={index === 0 ? 'high' : index < 4 ? 'normal' : 'low'}
+              releaseAvatars={firstPhotoReady}
+              onPhotoSettled={index === 0 ? onFirstPhotoSettled : undefined}
             />
           ) : (
             <View style={styles.pad} />
           )
         }
-        extraData={photoLimit}
+        extraData={`${photoLimit}:${firstPhotoReady ? 1 : 0}`}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
         ListEmptyComponent={empty}

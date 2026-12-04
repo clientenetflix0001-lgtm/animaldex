@@ -94,6 +94,10 @@ import {
   shouldAutoOpenPendingTag,
 } from './lib/webLinking';
 import { ADOPTIONS_ORIGIN, isAdoptionsHost, stripAdoptionsPrefix } from './lib/adoptionsHost';
+import { catalogCitySlugFromLocation, startCatalogWallPrefetch } from './lib/adoptionWallPrefetch';
+import { AdoptionsBootShell } from './components/adoptions/AdoptionsBootShell';
+
+startCatalogWallPrefetch();
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -563,6 +567,7 @@ function RootNavigator() {
   const headers = headerOptions(colors);
 
   if (!authReady) {
+    if (catalogCitySlugFromLocation()) return <AdoptionsBootShell />;
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
         <ActivityIndicator color={colors.primary} size="large" />
@@ -789,6 +794,7 @@ export default function App() {
 
 function ThemedBootSplash() {
   const { colors } = useAppTheme();
+  if (catalogCitySlugFromLocation()) return <AdoptionsBootShell />;
   return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 }
 

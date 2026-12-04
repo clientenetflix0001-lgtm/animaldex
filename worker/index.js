@@ -176,6 +176,8 @@ function corsHeaders() {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    // El navegador puede reutilizar el preflight. No cachea el cuerpo ni la sesión.
+    'Access-Control-Max-Age': '7200',
   };
 }
 

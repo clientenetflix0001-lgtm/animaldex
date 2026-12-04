@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, ReactNode } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Post, Comment, CURRENT_USER_ID } from './data';
 import { auth, db, setToken, loadToken, ApiUser, ApiPet, ApiPost, timeAgoMinutes } from './db';
+import { isAdoptionsHost } from './adoptionsHost';
 import { unregisterThen } from './push';
 
 // Convierte un post de la API al formato interno de la app
@@ -114,15 +116,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Restaurar sesión al abrir
   useEffect(() => {
     (async () => {
+      let token: string | null = null;
       try {
-        const token = await loadToken();
+        token = await loadToken();
         if (token) {
           const { user: u } = await auth.me();
           setUser(u);
           setVerifiedPhoneState(u.verifiedPhone);
-          await loadMyState();
         }
       } catch {
+        token = null;
         await setToken(null);
       }
       // Restaurar chapita QR pendiente (por si el usuario cerró la app
@@ -133,6 +136,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch {}
       // limpiar almacenamiento legado
       AsyncStorage.removeItem(LEGACY_KEY).catch(() => {});
+      const adoptionsWeb =
+        Platform.OS === 'web' &&
+        typeof window !== 'undefined' &&
+        isAdoptionsHost(window.location.hostname);
+      // El catálogo es público. Mascotas, me gusta y seguidos no tienen que
+      // terminar para mostrarlo. La sesión sí se resuelve antes, para no
+      // cambiar de navegador a mitad de la carga.
+      if (adoptionsWeb) {
+        setAuthReady(true);
+        setReady(true);
+        if (token) void loadMyState();
+        return;
+      }
+      if (token) await loadMyState();
       setAuthReady(true);
       setReady(true);
     })();
