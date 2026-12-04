@@ -381,6 +381,7 @@ export default function AlertDetailScreen() {
   const avatar = alert.userAvatar ?? userFallbackAvatar(alert.username ?? 'usuario');
   const resolved = isAlertResolved(alert);
   const badgeColor = alertBadgeColor(alert);
+  const sizeLine = adoptionSizeLine(alert);
 
   const chromeStyle = adoptionSection && !prefersReducedMotion()
     ? ({ opacity: chromeOn ? 1 : 0, transition: 'opacity 200ms ease' } as const)
@@ -410,6 +411,7 @@ export default function AlertDetailScreen() {
               {formatTime(timeAgoMinutes(alert.createdAt))} · {alert.locality}
               {alert.locationReference ? ` · ${alert.locationReference}` : ''}
             </Text>
+            {sizeLine ? <Text style={styles.adoptMeta}>{sizeLine}</Text> : null}
             {alertFoundSafeNote(alert) ? <Text style={styles.safeNote}>{alertFoundSafeNote(alert)}</Text> : null}
           </View>
         </View>
@@ -433,6 +435,7 @@ export default function AlertDetailScreen() {
                   ) : null}
                 </View>
               </View>
+              {sizeLine ? <Text style={styles.locText}>{sizeLine}</Text> : null}
               {alertFoundSafeNote(alert) ? (
                 <Text style={styles.safeNote}>{alertFoundSafeNote(alert)}</Text>
               ) : null}
@@ -619,6 +622,22 @@ export default function AlertDetailScreen() {
       {flyerModalEnabled ? adoptionActions.overlays : null}
     </SafeAreaView>
   );
+}
+
+function adoptionSizeLine(alert: {
+  type?: string;
+  species?: string | null;
+  mediaKind?: 'photo' | 'flyer' | null;
+  speciesConfirmed?: boolean | null;
+  adoptionSize?: 'small' | 'medium' | 'large' | null;
+}): string | null {
+  if (alert.type !== 'adoption') return null;
+  if (alert.mediaKind === 'flyer' && alert.speciesConfirmed !== true) return null;
+  if (String(alert.species || '').trim().toLowerCase() !== 'perro') return null;
+  if (alert.adoptionSize === 'small') return 'Porte pequeño';
+  if (alert.adoptionSize === 'medium') return 'Porte mediano';
+  if (alert.adoptionSize === 'large') return 'Porte grande';
+  return null;
 }
 
 function makeStyles(colors: ThemeColors) {

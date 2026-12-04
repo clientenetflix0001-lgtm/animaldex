@@ -73,6 +73,24 @@ function speciesConfirmedColumnReady(env) {
   });
 }
 
+/** Columna de 024. Publicar sigue funcionando si todavía no se migró. */
+function adoptionSizeColumnReady(env) {
+  return cachedSchemaCheck(env, '_adoptionSizeColumn', async () => {
+    const res = await env.DB.prepare('PRAGMA table_info(alerts)').all();
+    const names = new Set((res.results || []).map((r) => String(r.name)));
+    return names.has('adoption_size');
+  });
+}
+
+const ADOPTION_SIZES = new Set(['small', 'medium', 'large']);
+
+/** NULL si no es un perro o si el valor no es uno de los tres portes. No rechaza la publicación. */
+function parseAdoptionSize(species, raw) {
+  if (species !== 'perro') return null;
+  const value = String(raw || '').trim().toLowerCase();
+  return ADOPTION_SIZES.has(value) ? value : null;
+}
+
 /** Columnas de 023. Publicar, pausar y renovar siguen funcionando si todavía no se migró. */
 function adoptionSearchColumnsReady(env) {
   return cachedSchemaCheck(env, '_adoptionActiveSearchColumns', async () => {
@@ -551,6 +569,8 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
     }
     const confirmedColumn = await speciesConfirmedColumnReady(env);
     const adoptionSearchReady = await adoptionSearchColumnsReady(env);
+    const sizeReady = await adoptionSizeColumnReady(env);
+    const adoptionSize = parseAdoptionSize(species, body.adoptionSize);
 
     let id = `alert-${now}-${Math.random().toString(36).slice(2, 8)}`;
     if (/^alert-[a-z0-9-]{12,70}$/i.test(requested)) id = requested;
@@ -571,12 +591,15 @@ export async function handleAuthAdoptionAction(env, request, body, action, now, 
     const searchColumns = adoptionSearchReady ? ', adoption_active_ms, adoption_active_since' : '';
     const searchPlaceholders = adoptionSearchReady ? ', ?, ?' : '';
     const searchValues = adoptionSearchReady ? [0, now] : [];
+    const sizeColumn = sizeReady ? ', adoption_size' : '';
+    const sizePlaceholder = sizeReady ? ', ?' : '';
+    const sizeValues = sizeReady ? [adoptionSize] : [];
     try {
       await deps.d1(
         env,
-        `INSERT INTO alerts (id, user_id, type, status, pet_name, species, breed, description, image, locality, province, country, event_date, created_at, renewed_at, sex, contact_whatsapp, contact_phone, media_kind, expires_at, paused_at${confirmedColumn ? ', species_confirmed' : ''}${searchColumns}${geo.columns})
-         VALUES (?, ?, 'adoption', 'active', ?, ?, '', ?, ?, ?, ?, 'AR', ?, ?, ?, ?, ?, ?, ?, ?, NULL${confirmedColumn ? ', ?' : ''}${searchPlaceholders}${geo.placeholders})`,
-        [id, userId, petName, species, description, uploaded.url, place.locality, place.province, now, now, now, sex, contactWhatsapp, contactPhone, mediaKind, expiresAt, ...(confirmedColumn ? [speciesConfirmed] : []), ...searchValues, ...geo.values]
+        `INSERT INTO alerts (id, user_id, type, status, pet_name, species, breed, description, image, locality, province, country, event_date, created_at, renewed_at, sex, contact_whatsapp, contact_phone, media_kind, expires_at, paused_at${confirmedColumn ? ', species_confirmed' : ''}${searchColumns}${sizeColumn}${geo.columns})
+         VALUES (?, ?, 'adoption', 'active', ?, ?, '', ?, ?, ?, ?, 'AR', ?, ?, ?, ?, ?, ?, ?, ?, NULL${confirmedColumn ? ', ?' : ''}${searchPlaceholders}${sizePlaceholder}${geo.placeholders})`,
+        [id, userId, petName, species, description, uploaded.url, place.locality, place.province, now, now, now, sex, contactWhatsapp, contactPhone, mediaKind, expiresAt, ...(confirmedColumn ? [speciesConfirmed] : []), ...searchValues, ...sizeValues, ...geo.values]
       );
     } catch (e) {
       const image = cloudflareImage({ media_kind: mediaKind, image: uploaded.url });

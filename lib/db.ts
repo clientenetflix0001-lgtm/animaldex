@@ -271,6 +271,8 @@ export interface ApiAlert {
   userAvatar: string | null;
   /** Solo publicaciones creadas desde Animaldex Adopciones web. */
   mediaKind?: 'photo' | 'flyer' | null;
+  /** Porte opcional. Solo se guarda en publicaciones de perro. */
+  adoptionSize?: 'small' | 'medium' | 'large' | null;
   /** Flyer cuya especie eligió quien publica. NULL/false en flyers anteriores. */
   speciesConfirmed?: boolean | null;
   expiresAt?: number | null;
@@ -801,6 +803,7 @@ export const db = {
     description?: string;
     contactWhatsapp?: string;
     contactPhone?: string;
+    adoptionSize?: 'small' | 'medium' | 'large' | null;
     clientRequestId?: string;
   }): Promise<{ alert: ApiAlert; expiresAt: number }> =>
     call('/db', { action: 'createAdoptionPost', ...post }),

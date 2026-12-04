@@ -43,6 +43,13 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Source = 'camera' | 'gallery' | 'flyer';
 type Species = 'perro' | 'gato' | 'otro';
 type Sex = 'macho' | 'hembra' | null;
+type DogSize = 'small' | 'medium' | 'large';
+
+const DOG_SIZES: { value: DogSize; label: string }[] = [
+  { value: 'small', label: 'Pequeño' },
+  { value: 'medium', label: 'Mediano' },
+  { value: 'large', label: 'Grande' },
+];
 
 const PICKER: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: false, quality: 1 };
 
@@ -65,6 +72,7 @@ export default function AdoptionPublishScreen() {
   const [petName, setPetName] = useState('');
   const [species, setSpecies] = useState<Species>('perro');
   const [flyerSpecies, setFlyerSpecies] = useState<Species | null>(null);
+  const [size, setSize] = useState<DogSize | null>(null);
   const [sex, setSex] = useState<Sex>(null);
   const [description, setDescription] = useState('');
   const [contact, setContact] = useState('');
@@ -96,7 +104,10 @@ export default function AdoptionPublishScreen() {
       requestIdRef.current = newAdoptionRequestId();
       setSource(next);
       setImage(prepared);
-      if (next === 'flyer') setFlyerSpecies(null);
+      if (next === 'flyer') {
+        setFlyerSpecies(null);
+        setSize(null);
+      }
       setRetryPick(null);
     } catch (e: unknown) {
       if (gen !== pickGenRef.current) return;
@@ -124,6 +135,7 @@ export default function AdoptionPublishScreen() {
     setSource(null);
     setImage(null);
     setFlyerSpecies(null);
+    setSize(null);
     setRetryPick(null);
     setError(null);
     requestIdRef.current = '';
@@ -155,8 +167,18 @@ export default function AdoptionPublishScreen() {
         image: image.dataUrl,
         clientRequestId: requestIdRef.current,
         ...(kind === 'photo'
-          ? { petName: petName.trim(), species, sex, description: description.trim(), contactWhatsapp: contact.trim() }
-          : { species: flyerSpecies || undefined }),
+          ? {
+              petName: petName.trim(),
+              species,
+              sex,
+              description: description.trim(),
+              contactWhatsapp: contact.trim(),
+              ...(species === 'perro' && size ? { adoptionSize: size } : {}),
+            }
+          : {
+              species: flyerSpecies || undefined,
+              ...(flyerSpecies === 'perro' && size ? { adoptionSize: size } : {}),
+            }),
       });
       setDone(res.alert);
       if (res.alert?.id) {
@@ -172,7 +194,7 @@ export default function AdoptionPublishScreen() {
       publishingRef.current = false;
       setPublishing(false);
     }
-  }, [image, source, user, kind, contact, city, petName, species, sex, description, flyerSpecies]);
+  }, [image, source, user, kind, contact, city, petName, species, sex, description, flyerSpecies, size]);
 
   const topBar = (
     <View style={styles.topBar}>
@@ -291,7 +313,10 @@ export default function AdoptionPublishScreen() {
                 <Pressable
                   key={item}
                   style={styles.speciesChoice}
-                  onPress={() => setFlyerSpecies(item)}
+                  onPress={() => {
+                    setFlyerSpecies(item);
+                    if (item !== 'perro') setSize(null);
+                  }}
                   accessibilityRole="button"
                 >
                   <Text style={styles.speciesChoiceText}>{item === 'perro' ? 'Perro' : item === 'gato' ? 'Gato' : 'Otro'}</Text>
@@ -322,7 +347,10 @@ export default function AdoptionPublishScreen() {
                     <Pressable
                       key={item}
                       style={[styles.speciesChoice, flyerSpecies === item && styles.speciesChoiceOn]}
-                      onPress={() => setFlyerSpecies(item)}
+                      onPress={() => {
+                        setFlyerSpecies(item);
+                        if (item !== 'perro') setSize(null);
+                      }}
                       accessibilityRole="button"
                       accessibilityState={{ selected: flyerSpecies === item }}
                     >
@@ -332,6 +360,9 @@ export default function AdoptionPublishScreen() {
                     </Pressable>
                   ))}
                 </View>
+                {flyerSpecies === 'perro' ? (
+                  <DogSizeField styles={styles} size={size} onChange={setSize} />
+                ) : null}
               </>
             ) : (
               <>
@@ -347,11 +378,20 @@ export default function AdoptionPublishScreen() {
                 <Text style={styles.label}>Especie</Text>
                 <View style={styles.chips}>
                   {(['perro', 'gato', 'otro'] as Species[]).map((s) => (
-                    <Chip key={s} styles={styles} active={species === s} onPress={() => setSpecies(s)}>
+                    <Chip
+                      key={s}
+                      styles={styles}
+                      active={species === s}
+                      onPress={() => {
+                        setSpecies(s);
+                        if (s !== 'perro') setSize(null);
+                      }}
+                    >
                       {s === 'perro' ? 'Perro' : s === 'gato' ? 'Gato' : 'Otro'}
                     </Chip>
                   ))}
                 </View>
+                {species === 'perro' ? <DogSizeField styles={styles} size={size} onChange={setSize} /> : null}
                 <Text style={styles.label}>Sexo</Text>
                 <View style={styles.chips}>
                   <Chip styles={styles} active={sex === 'macho'} onPress={() => setSex('macho')}>Macho</Chip>
@@ -427,6 +467,34 @@ function Option({
       </View>
       <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
     </Pressable>
+  );
+}
+
+function DogSizeField({
+  styles,
+  size,
+  onChange,
+}: {
+  styles: ReturnType<typeof makeStyles>;
+  size: DogSize | null;
+  onChange: (next: DogSize | null) => void;
+}) {
+  return (
+    <>
+      <Text style={styles.label}>Porte (opcional)</Text>
+      <View style={styles.chips}>
+        {DOG_SIZES.map((item) => (
+          <Chip
+            key={item.value}
+            styles={styles}
+            active={size === item.value}
+            onPress={() => onChange(size === item.value ? null : item.value)}
+          >
+            {item.label}
+          </Chip>
+        ))}
+      </View>
+    </>
   );
 }
 
