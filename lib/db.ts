@@ -4,6 +4,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { TerritoryQuery } from './geoplace/territory.ts';
+import { readWebSessionCookie, writeWebSessionCookie } from './webSessionCookie.ts';
 
 // Backend real: Cloudflare Worker con acceso nativo a D1 (rápido y confiable).
 // Las funciones serverless de Vercel no se desplegaban de forma consistente,
@@ -14,23 +15,65 @@ const TOKEN_KEY = 'animaldex-session-token';
 
 let sessionToken: string | null = null;
 let tokenLoaded = false;
+let tokenPromise: Promise<string | null> | null = null;
+// Cambia cuando se reemplazan las credenciales, no cuando solo cambia el id.
+// Restaurar el token ya guardado no la incrementa: es la misma sesión.
+let sessionEpoch = 0;
 
-export async function loadToken(): Promise<string | null> {
+export function currentSessionEpoch(): number {
+  return sessionEpoch;
+}
+
+export function sessionEpochCurrent(epoch: number): boolean {
+  return epoch === sessionEpoch;
+}
+
+/** Otra cuenta reemplazó a la anterior sin pasar otra vez por setToken. */
+export function advanceSessionEpoch(): void {
+  sessionEpoch += 1;
+}
+
+export function loadToken(): Promise<string | null> {
+  if (tokenLoaded) return Promise.resolve(sessionToken);
+  if (!tokenPromise) {
+    tokenPromise = readStoredToken().finally(() => {
+      tokenPromise = null;
+    });
+  }
+  return tokenPromise;
+}
+
+async function readStoredToken(): Promise<string | null> {
   if (tokenLoaded) return sessionToken;
-  tokenLoaded = true;
   try {
     sessionToken = await AsyncStorage.getItem(TOKEN_KEY);
   } catch {}
+  // setToken pudo ganar mientras se leía el almacenamiento.
+  if (tokenLoaded) return sessionToken;
+  if (!sessionToken) {
+    const fromCookie = readWebSessionCookie();
+    if (fromCookie) {
+      sessionToken = fromCookie;
+      try {
+        await AsyncStorage.setItem(TOKEN_KEY, fromCookie);
+      } catch {}
+    }
+  } else {
+    writeWebSessionCookie(sessionToken);
+  }
+  tokenLoaded = true;
   return sessionToken;
 }
 
 export async function setToken(token: string | null): Promise<void> {
+  if (token !== sessionToken) sessionEpoch += 1;
   sessionToken = token;
   tokenLoaded = true;
   try {
     if (token) await AsyncStorage.setItem(TOKEN_KEY, token);
     else await AsyncStorage.removeItem(TOKEN_KEY);
   } catch {}
+  writeWebSessionCookie(token);
 }
 
 export function getToken(): string | null {
@@ -256,6 +299,15 @@ export interface ApiAlert {
   username: string | null;
   userName: string | null;
   userAvatar: string | null;
+  /** Solo publicaciones creadas desde Animaldex Adopciones web. */
+  mediaKind?: 'photo' | 'flyer' | null;
+  /** Porte opcional. Solo se guarda en publicaciones de perro. */
+  adoptionSize?: 'small' | 'medium' | 'large' | null;
+  /** Flyer cuya especie eligió quien publica. NULL/false en flyers anteriores. */
+  speciesConfirmed?: boolean | null;
+  expiresAt?: number | null;
+  pausedAt?: number | null;
+  activeSearchLabel?: string | null;
 }
 
 export interface ApiListing {
@@ -767,6 +819,34 @@ export const db = {
     adoptionWhatsapp: string | null;
     adoptionPhone: string | null;
   }> => call('/db', { action: 'alertAdoptionContact', alertId }),
+
+  // ---------- Animaldex Adopciones web (sobre alertas de adopción) ----------
+  adoptionWall: (citySlug: string, before?: number, limit = 12): Promise<{ alerts: ApiAlert[]; hasMore: boolean }> =>
+    call('/db', { action: 'adoptionWall', citySlug, before, limit }),
+  createAdoptionPost: (post: {
+    citySlug: string;
+    mediaKind: 'photo' | 'flyer';
+    image: string;
+    petName?: string;
+    species?: string;
+    sex?: 'macho' | 'hembra' | null;
+    description?: string;
+    contactWhatsapp?: string;
+    contactPhone?: string;
+    adoptionSize?: 'small' | 'medium' | 'large' | null;
+    clientRequestId?: string;
+  }): Promise<{ alert: ApiAlert; expiresAt: number }> =>
+    call('/db', { action: 'createAdoptionPost', ...post }),
+  myAdoptionPosts: (): Promise<{ alerts: ApiAlert[] }> => call('/db', { action: 'myAdoptionPosts' }),
+  pauseAdoptionPost: (alertId: string): Promise<{ alert: ApiAlert }> =>
+    call('/db', { action: 'pauseAdoptionPost', alertId }),
+  resumeAdoptionPost: (alertId: string): Promise<{ alert: ApiAlert }> =>
+    call('/db', { action: 'resumeAdoptionPost', alertId }),
+  renewAdoptionPost: (alertId: string): Promise<{ alert: ApiAlert }> =>
+    call('/db', { action: 'renewAdoptionPost', alertId }),
+  deleteAdoptionPost: (alertId: string): Promise<{ ok: boolean }> =>
+    call('/db', { action: 'deleteAdoptionPost', alertId }),
+  reportAlert: (alertId: string): Promise<{ ok: boolean }> => call('/db', { action: 'reportAlert', alertId }),
 
   // ---------- Mercado (productos y servicios) ----------
   listingsFeed: (params: {
