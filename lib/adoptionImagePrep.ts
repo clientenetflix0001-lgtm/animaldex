@@ -247,7 +247,9 @@ async function blobToJpeg(blob: Blob, kind: AdoptionImageKind): Promise<string> 
   if (sniffed === 'heic' || isHeic(blob.type)) {
     throw new AdoptionImageError('format', 'Este navegador no lee fotos HEIC. Elegí una JPG o PNG.');
   }
-  const stable = new Blob([bytes], { type: mimeFor(sniffed, blob.type) });
+  const copy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(copy).set(bytes);
+  const stable = new Blob([copy], { type: mimeFor(sniffed, blob.type) });
   const drawable = await decodeDrawable(stable);
   if (!drawable) {
     const supported = sniffed === 'jpeg' || sniffed === 'png' || sniffed === 'webp' || sniffed === 'gif';
