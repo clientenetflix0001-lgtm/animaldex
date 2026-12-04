@@ -476,16 +476,21 @@ export function trackAdoptContactClick(input: {
   adoptionId: string;
   species?: AdoptionAnalyticsSpecies;
   city?: string | null;
+  mediaKind?: 'photo' | 'flyer' | null;
 }): void {
   try {
     const adoptionId = cleanId(input.adoptionId);
     if (!adoptionId || !isAdoptionsGa4Allowed()) return;
     const city = cleanCity(input.city);
+    const mediaKind = input.mediaKind === 'flyer' ? 'flyer' : input.mediaKind === 'photo' ? 'photo' : '';
+    // Una pulsación efectiva. Un segundo toque después de la ventana vuelve a contar.
     if (shouldDedupe(`adopt_contact_click|${adoptionId}`, ACTION_DEDUPE_MS)) return;
     sendGa4Event('adopt_contact_click', {
       adoption_id: adoptionId,
       ...(input.species ? { species: input.species } : {}),
       city,
+      ...(mediaKind ? { media_kind: mediaKind } : {}),
+      contact_action: 'quiero_adoptar',
     });
   } catch {
     /* fail-open */

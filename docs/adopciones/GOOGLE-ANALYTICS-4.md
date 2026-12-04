@@ -57,6 +57,8 @@ Como la SPA envía `page_view` manuales en cada cambio real de ruta, se debe **d
   - `species` (parámetro `species`)
   - `city` (parámetro `city`)
   - `share_network` (parámetro `share_network`)
+  - `media_kind` (parámetro `media_kind`)
+  - `contact_action` (parámetro `contact_action`)
 - **Retención de datos**: en *Administrar → Recogida y modificación de datos → Conservación de datos*, ajustar de 2 meses a **14 meses** si se desean comparativas largas en Exploraciones.
 - **Zona horaria y moneda**: verificar en *Detalles de la propiedad* que esté configurada en **Argentina (GMT-3)** (`America/Argentina/Salta` / Buenos Aires).
 
@@ -70,9 +72,32 @@ Ningún evento incluye nombres de personas, `@usernames`, teléfonos, correos, t
 | `adoption_detail_view` | Cuando carga y se visualiza efectivamente una publicación de adopción existente | `adoption_id`, `species` (si está disponible), `city` |
 | `share_intent` | Cuando el visitante elige una opción de compartir (barra social o botón Difundir) | `adoption_id`, `share_network` (`whatsapp`, `facebook`, `instagram`, `native`, `copy_link`), `species` (si está disponible), `city` |
 | `share_link_copied` | Únicamente cuando el enlace se copia con éxito al portapapeles | `adoption_id`, `share_network` (`instagram`, `copy_link`), `species` (si está disponible), `city` |
-| `adopt_contact_click` | Cuando se presiona «Quiero adoptarlo / Quiero adoptarla» | `adoption_id`, `species` (si está disponible), `city` |
+| `adopt_contact_click` | Una sola vez por cada pulsación efectiva de «Quiero adoptarlo / Quiero adoptarla». No se dispara al cargar la publicación, al abrir el catálogo, al cerrar el contacto ni al volver desde WhatsApp | `adoption_id`, `species` (si está disponible), `city`, `media_kind` (`photo` o `flyer`, si la publicación lo tiene), `contact_action` (`quiero_adoptar`) |
 | `publish_started` | Al iniciar el flujo de publicación con sesión iniciada | `city` |
 | `publish_completed` | Solo cuando el servidor confirma la creación de la publicación (`res.alert.id`) | `adoption_id`, `species` (si está disponible), `city` |
+
+## Intención de adopción
+
+`adopt_contact_click` mide la pulsación de «Quiero adoptar». No mide una adopción concretada ni un contacto posterior (WhatsApp, teléfono o «Ver flyer»). El parámetro `contact_action` vale siempre `quiero_adoptar` para poder filtrar esta intención si más adelante se registran otras acciones de contacto con el mismo evento.
+
+La cantidad de eventos es la cantidad de clics. La cantidad de usuarios es la cantidad de navegadores que Google Analytics pudo distinguir. Una misma persona puede pulsar varias veces, usar otro dispositivo o borrar las cookies, así que los usuarios no son personas físicas únicas exactas.
+
+### Cómo consultarlo
+
+1. En **Informes → Participación → Eventos**, buscar `adopt_contact_click`. El número de eventos es el total de clics. El de usuarios es el de navegadores. El selector de fechas cambia entre día, semana y mes; el gráfico del informe muestra la evolución.
+2. Para publicaciones, especie, ciudad y tipo de publicación, abrir **Explorar → Formato libre**.
+3. Dimensiones: `Nombre del evento`, `Fecha`, y las dimensiones personalizadas `adoption_id`, `species`, `city`, `media_kind` y `contact_action`. Esas dos últimas hay que crearlas en **Administrar → Visualización de datos → Definiciones personalizadas** (ámbito **Evento**) antes de usarlas. `adoption_id`, `species` y `city` ya estaban documentadas.
+4. Métricas: **Número de eventos** y **Total de usuarios**.
+5. Filtro: `Nombre del evento` exactamente `adopt_contact_click`. Para quedarse solo con el botón, agregar `contact_action` exactamente `quiero_adoptar`.
+6. Filas por `adoption_id` ordenadas por número de eventos: publicaciones con más clics. `species`, `city` y `media_kind` se agregan como filas o columnas para desglosar.
+7. Relación con las visualizaciones: en la misma exploración, quitar el filtro de un solo evento y comparar `adoption_detail_view` con `adopt_contact_click`.
+   - Conversión por eventos: número de `adopt_contact_click` dividido por número de `adoption_detail_view`.
+   - Conversión por usuarios: usuarios de `adopt_contact_click` dividido por usuarios de `adoption_detail_view`.
+8. Conviene marcar `adopt_contact_click` como **evento clave** en **Administrar → Visualización de datos → Eventos**, para verlo en los informes de eventos clave. Sigue siendo intención de adopción, no una adopción realizada. No existe todavía un evento de adopción concretada.
+
+`adoption_id` tiene una cardinalidad alta. En los informes estándar Google Analytics puede agrupar el excedente como «(other)». Para un ranking de publicaciones conviene una exploración acotada a un rango de fechas, no un informe estándar de todo el historial.
+
+Las dimensiones personalizadas no recuperan parámetros de eventos anteriores a su creación. Los conteos del evento `adopt_contact_click` sí siguen disponibles para el período de retención, porque el nombre del evento no depende de esas dimensiones. `media_kind` y `contact_action` solo aparecen en los hits posteriores a este cambio y al alta de la dimensión.
 
 ## Estado de D1 y del sistema anterior
 

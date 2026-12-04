@@ -271,6 +271,7 @@ export default function AlertDetailScreen() {
           adoptionId: alert.id,
           species: adoptionAnalyticsSpecies(alert),
           city: adoptionCity,
+          mediaKind: alert.mediaKind,
         });
       }
       if (flyerModalEnabled) await adoptionActions.adopt(alert);
