@@ -72,10 +72,12 @@ export default function PetProfileScreen() {
   const { desktopWeb } = useBreakpoint();
   const { followedPets, toggleFollowPet, user, refreshMyPets, deletedPostIds, editedCaptions } = useStore();
   const { profiles } = useProfiles();
-  const { guest, cameFromLink, requireLogin, inviteBar, closeExternal, goBackOrClose } = useGuestAccess();
+  const fromQr = !!route.params.fromQr;
+  const { guest, cameFromLink, requireLogin, inviteBar, closeExternal, goBackOrClose } = useGuestAccess({
+    startCollapsed: fromQr,
+  });
 
   const petId = route.params.petId;
-  const fromQr = !!route.params.fromQr;
   const qrClaim = route.params.qrClaim;
   const demoPet = useMemo(() => PETS.find((p) => p.id === petId), [petId]);
 

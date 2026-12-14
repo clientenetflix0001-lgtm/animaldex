@@ -176,4 +176,17 @@ describe('QR perdido: ubicación y origen', () => {
     assert.match(worker, /if \(action === 'tagStatus'\)/);
     assert.match(worker, /careStatus: r\.care_status \|\| null/);
   });
+
+  it('23. scan QR no abre el panel Únete; deja el botón flotante y el modal perdido', () => {
+    assert.match(petProfile, /startCollapsed:\s*fromQr/);
+    assert.match(petProfile, /\{inviteBar\}/);
+    assert.match(petProfile, /<QrLostPetModal/);
+    assert.doesNotMatch(
+      petProfile,
+      /useGuestAccess\(\{\s*startCollapsed:\s*true\s*\}\)/,
+    );
+    const guestInvite = readFileSync(join(root, 'components/GuestInviteBar.tsx'), 'utf8');
+    assert.match(guestInvite, /Únete a Animaldex/);
+    assert.match(guestInvite, /styles\.pill/);
+  });
 });
