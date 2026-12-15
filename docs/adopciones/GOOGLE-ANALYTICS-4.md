@@ -72,13 +72,16 @@ Ningún evento incluye nombres de personas, `@usernames`, teléfonos, correos, t
 | `adoption_detail_view` | Cuando carga y se visualiza efectivamente una publicación de adopción existente | `adoption_id`, `species` (si está disponible), `city` |
 | `share_intent` | Cuando el visitante elige una opción de compartir (barra social o botón Difundir) | `adoption_id`, `share_network` (`whatsapp`, `facebook`, `instagram`, `native`, `copy_link`), `species` (si está disponible), `city` |
 | `share_link_copied` | Únicamente cuando el enlace se copia con éxito al portapapeles | `adoption_id`, `share_network` (`instagram`, `copy_link`), `species` (si está disponible), `city` |
-| `adopt_contact_click` | Una sola vez por cada pulsación efectiva de «Quiero adoptarlo / Quiero adoptarla». No se dispara al cargar la publicación, al abrir el catálogo, al cerrar el contacto ni al volver desde WhatsApp | `adoption_id`, `species` (si está disponible), `city`, `media_kind` (`photo` o `flyer`, si la publicación lo tiene), `contact_action` (`quiero_adoptar`) |
+| `adopt_contact_click` | Una sola vez por cada pulsación efectiva de «Quiero adoptarlo / Quiero adoptarla». No se dispara al cargar la publicación, al abrir el catálogo, al cerrar el contacto ni al volver desde WhatsApp. «Pedir más info.» no usa este evento | `adoption_id`, `species` (si está disponible), `city`, `media_kind` (`photo` o `flyer`, si la publicación lo tiene), `contact_action` (`quiero_adoptar`) |
+| `adoption_info_click` | Solo cuando «Pedir más info.» abre un medio de contacto público (WhatsApp o llamada). No se dispara al ver el botón, si no hay contacto, ni al cerrar la conversación | `adoption_id`, `species` (si está disponible), `city`, `media_kind` (`photo` o `flyer`, si la publicación lo tiene), `contact_channel` (`whatsapp` o `phone`). Sin números ni otros datos personales |
 | `publish_started` | Al iniciar el flujo de publicación con sesión iniciada | `city` |
 | `publish_completed` | Solo cuando el servidor confirma la creación de la publicación (`res.alert.id`) | `adoption_id`, `species` (si está disponible), `city` |
 
 ## Intención de adopción
 
 `adopt_contact_click` mide la pulsación de «Quiero adoptar». No mide una adopción concretada ni un contacto posterior (WhatsApp, teléfono o «Ver flyer»). El parámetro `contact_action` vale siempre `quiero_adoptar` para poder filtrar esta intención si más adelante se registran otras acciones de contacto con el mismo evento.
+
+`adoption_info_click` es aparte. Mide que alguien pidió más información y se abrió el contacto público. No debe sumarse como intención de adopción. `contact_channel` indica el medio (`whatsapp` o `phone`), nunca el número. Para verlo en una exploración hay que crear la dimensión personalizada `contact_channel` (ámbito Evento), igual que `media_kind`.
 
 La cantidad de eventos es la cantidad de clics. La cantidad de usuarios es la cantidad de navegadores que Google Analytics pudo distinguir. Una misma persona puede pulsar varias veces, usar otro dispositivo o borrar las cookies, así que los usuarios no son personas físicas únicas exactas.
 

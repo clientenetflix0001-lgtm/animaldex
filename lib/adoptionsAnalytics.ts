@@ -497,6 +497,33 @@ export function trackAdoptContactClick(input: {
   }
 }
 
+/** Pedir más info. No es intención de adopción y no incluye el número. */
+export function trackAdoptionInfoClick(input: {
+  adoptionId: string;
+  species?: AdoptionAnalyticsSpecies;
+  city?: string | null;
+  mediaKind?: 'photo' | 'flyer' | null;
+  contactChannel: 'whatsapp' | 'phone';
+}): void {
+  try {
+    const adoptionId = cleanId(input.adoptionId);
+    if (!adoptionId || !isAdoptionsGa4Allowed()) return;
+    if (input.contactChannel !== 'whatsapp' && input.contactChannel !== 'phone') return;
+    const city = cleanCity(input.city);
+    const mediaKind = input.mediaKind === 'flyer' ? 'flyer' : input.mediaKind === 'photo' ? 'photo' : '';
+    if (shouldDedupe(`adoption_info_click|${adoptionId}|${input.contactChannel}`, ACTION_DEDUPE_MS)) return;
+    sendGa4Event('adoption_info_click', {
+      adoption_id: adoptionId,
+      ...(input.species ? { species: input.species } : {}),
+      city,
+      ...(mediaKind ? { media_kind: mediaKind } : {}),
+      contact_channel: input.contactChannel,
+    });
+  } catch {
+    /* fail-open */
+  }
+}
+
 export function trackAdoptionPublishStarted(input: { city?: string | null }): void {
   try {
     if (!isAdoptionsGa4Allowed()) return;

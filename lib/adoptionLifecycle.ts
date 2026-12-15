@@ -178,3 +178,19 @@ export function adoptionActiveSearchLabel(input: AdoptionActiveSearchInput, now:
   const days = Math.floor(total / DAY_MS);
   return days === 1 ? '1 día esperando un hogar' : `${days} días esperando un hogar`;
 }
+
+/**
+ * Frase del detalle a partir de la etiqueta que ya calculó el backend.
+ * No vuelve a medir el tiempo ni usa la fecha de publicación.
+ * El muro sigue mostrando `adoptionActiveSearchLabel` tal cual.
+ */
+export function adoptionDetailWaitPhrase(activeSearchLabel: string | null | undefined): string | null {
+  const label = String(activeSearchLabel || '').trim();
+  if (label === 'Buscando un hogar') return 'Estoy buscando un hogar.';
+  if (label === '1 día esperando un hogar') return 'Llevo esperando 1 día.';
+  const many = /^(\d+) días esperando un hogar$/.exec(label);
+  if (!many) return null;
+  const days = Number(many[1]);
+  if (!Number.isInteger(days) || days < 2) return null;
+  return `Llevo esperando ${days} días.`;
+}
