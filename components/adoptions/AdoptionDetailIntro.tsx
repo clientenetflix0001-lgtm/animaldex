@@ -11,10 +11,9 @@ import { useAppTheme, type ThemeColors } from '../../lib/theme';
 import { adoptionAnalyticsSpecies, trackAdoptionInfoClick } from '../../lib/adoptionsAnalytics';
 
 const WAIT_BLUE = { light: '#0866FF', dark: '#71A9FF' };
-const INFO_GREEN = { light: '#178A45', dark: '#3DDC84' };
+const INFO_GREEN = { light: '#12753A', dark: '#3DDC84' };
 const INFO_GREEN_BG = { light: '#E5F6EA', dark: '#13281C' };
-// Ya está permitido como color semántico: si no, la web lo vuelve negro o blanco.
-const INFO_ICON = '#25D366';
+const CHIP_BG = { light: '#F2F2F2', dark: '#2A2A2C' };
 
 function sexLabel(sex: string | null | undefined): string | null {
   const value = String(sex || '').trim().toLowerCase();
@@ -39,10 +38,19 @@ export function adoptionDetailSizeLabel(alert: {
   return null;
 }
 
-export function AdoptionDetailIntro({ alert, city }: { alert: ApiAlert; city: string }) {
+export function AdoptionDetailIntro({
+  alert,
+  city,
+  titleInset = 0,
+}: {
+  alert: ApiAlert;
+  city: string;
+  titleInset?: number;
+}) {
   const { colors, scheme } = useAppTheme();
   const dark = scheme === 'dark';
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
+  const greenIcon = dark ? INFO_GREEN.dark : INFO_GREEN.light;
   const wait = adoptionDetailWaitPhrase(alert.activeSearchLabel);
   const sex = sexLabel(alert.sex);
   const size = adoptionDetailSizeLabel(alert);
@@ -107,7 +115,7 @@ export function AdoptionDetailIntro({ alert, city }: { alert: ApiAlert; city: st
 
   return (
     <View style={styles.block}>
-      <View style={styles.titleRow}>
+      <View style={[styles.titleRow, { paddingLeft: titleInset }]}>
         <Text style={styles.title}>¿Me das un hogar?</Text>
         {wait ? <Text style={styles.wait}>{wait}</Text> : null}
       </View>
@@ -127,14 +135,14 @@ export function AdoptionDetailIntro({ alert, city }: { alert: ApiAlert; city: st
             <Pressable
               onPress={askInfo}
               style={styles.infoBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityRole="button"
               accessibilityLabel="Pedir más información"
             >
               <Ionicons
                 name={channel === 'whatsapp' ? 'logo-whatsapp' : 'call-outline'}
-                size={13}
-                color={INFO_ICON}
+                size={18}
+                color={greenIcon}
               />
               <Text style={styles.infoText}>Pedir más info.</Text>
             </Pressable>
@@ -149,29 +157,29 @@ function makeStyles(colors: ThemeColors, dark: boolean) {
   const green = dark ? INFO_GREEN.dark : INFO_GREEN.light;
   return StyleSheet.create({
     block: {
-      paddingHorizontal: 12,
-      paddingTop: 1,
-      paddingBottom: 4,
+      paddingTop: 0,
+      paddingBottom: 2,
     },
     titleRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
-      columnGap: 5,
-      rowGap: 1,
+      columnGap: 6,
+      rowGap: 0,
+      paddingRight: 12,
     },
     title: {
       color: dark ? colors.text : '#000000',
-      fontSize: 14,
-      lineHeight: 18,
+      fontSize: 17,
+      lineHeight: 22,
       fontWeight: '600',
       flexShrink: 0,
     },
     wait: {
       color: dark ? WAIT_BLUE.dark : WAIT_BLUE.light,
-      fontSize: 13,
-      lineHeight: 18,
-      fontWeight: '600',
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: '400',
       flexShrink: 0,
     },
     metaRow: {
@@ -180,35 +188,37 @@ function makeStyles(colors: ThemeColors, dark: boolean) {
       alignItems: 'center',
       columnGap: 6,
       rowGap: 4,
-      marginTop: 5,
+      marginTop: 6,
+      paddingHorizontal: 12,
     },
     chip: {
-      backgroundColor: dark ? '#1C1C1E' : '#F2F2F2',
+      backgroundColor: dark ? CHIP_BG.dark : CHIP_BG.light,
       borderRadius: 999,
       paddingHorizontal: 8,
-      paddingVertical: 3,
+      paddingVertical: 2,
     },
     chipText: {
-      color: dark ? colors.text : '#3D3D3D',
-      fontSize: 12,
+      color: dark ? colors.text : '#000000',
+      fontSize: 13,
       lineHeight: 16,
-      fontWeight: '600',
+      fontWeight: '400',
     },
     infoBtn: {
       marginLeft: 'auto',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
+      justifyContent: 'center',
+      gap: 6,
+      height: 32,
       backgroundColor: dark ? INFO_GREEN_BG.dark : INFO_GREEN_BG.light,
       borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
+      paddingHorizontal: 14,
     },
     infoText: {
       color: green,
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: '700',
+      fontSize: 15,
+      lineHeight: 18,
+      fontWeight: '600',
     },
   });
 }

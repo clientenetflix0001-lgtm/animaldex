@@ -65,6 +65,10 @@ type Rt = RouteProp<RootStackParamList, 'AlertDetail' | 'AdoptionPost'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 const DIFUNDIR_LABEL_MIN_WIDTH = 400;
+const ADOPT_HEADER_BACK = 36;
+const ADOPT_HEADER_AVATAR = 42;
+const ADOPT_HEADER_TEXT_INSET =
+  spacing.sm + ADOPT_HEADER_BACK + spacing.sm + ADOPT_HEADER_AVATAR + spacing.sm;
 
 export default function AlertDetailScreen() {
   const { colors, scheme } = useAppTheme();
@@ -105,6 +109,21 @@ export default function AlertDetailScreen() {
   const detailFrame = useRef<FlightRect | null>(null);
   const imageWrapRef = useRef<View>(null);
   const handedOff = useRef(false);
+  const headerCopyRef = useRef<View>(null);
+  const introHostRef = useRef<View>(null);
+  const [titleInset, setTitleInset] = useState(ADOPT_HEADER_TEXT_INSET);
+  const syncTitleInset = useCallback(() => {
+    const copy = headerCopyRef.current;
+    const host = introHostRef.current;
+    if (!copy || !host) return;
+    copy.measureInWindow((copyX) => {
+      host.measureInWindow((hostX) => {
+        const next = copyX - hostX;
+        if (!Number.isFinite(next) || next <= 0) return;
+        setTitleInset((prev) => (Math.abs(prev - next) < 0.5 ? prev : next));
+      });
+    });
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -405,7 +424,7 @@ export default function AlertDetailScreen() {
             <Ionicons name="chevron-back" size={26} color={colors.text} />
           </Pressable>
           <Image source={{ uri: thumb(avatar, 100) }} style={styles.avatar} transition={200} />
-          <View style={styles.adoptCopy}>
+          <View ref={headerCopyRef} onLayout={syncTitleInset} style={styles.adoptCopy}>
             <Text style={styles.petName} numberOfLines={2}>
               {alertContextLine(alert)}
             </Text>
@@ -447,8 +466,8 @@ export default function AlertDetailScreen() {
       )}
 
       {adoptionSection && Platform.OS === 'web' && isAdoptionsHost(typeof window !== 'undefined' ? window.location.hostname : '') ? (
-        <View style={chromeStyle}>
-          <AdoptionDetailIntro alert={alert} city={adoptionCity} />
+        <View ref={introHostRef} onLayout={syncTitleInset} style={chromeStyle}>
+          <AdoptionDetailIntro alert={alert} city={adoptionCity} titleInset={titleInset} />
         </View>
       ) : null}
 
@@ -643,12 +662,12 @@ function makeStyles(colors: ThemeColors) {
   adoptTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingTop: 4, paddingBottom: 8 },
   adoptCopy: { flex: 1, paddingTop: 2, paddingRight: spacing.sm },
   adoptMeta: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  backBtn: { width: ADOPT_HEADER_BACK, height: 36, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   photoError: { width: '100%', aspectRatio: 4 / 5, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
   badgeRow: { paddingHorizontal: spacing.lg, paddingVertical: 10 },
   badgeText: { fontWeight: '800', fontSize: 13, letterSpacing: 0.3 },
   userRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
-  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.border, borderWidth: 2, borderColor: colors.primarysoft },
+  avatar: { width: ADOPT_HEADER_AVATAR, height: ADOPT_HEADER_AVATAR, borderRadius: ADOPT_HEADER_AVATAR / 2, backgroundColor: colors.border, borderWidth: 2, borderColor: colors.primarysoft },
   petName: { fontWeight: '700', fontSize: 15, color: colors.text },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   locText: { fontSize: 12, color: colors.textMuted },

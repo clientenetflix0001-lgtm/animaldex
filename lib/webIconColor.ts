@@ -18,6 +18,9 @@ const SEMANTIC = new Set(
     colors.secondary,
     '#25D366',
     '#128C7E',
+    // Verde del botón «Pedir más info.» del detalle de Adopciones.
+    '#12753A',
+    '#3DDC84',
     '#E0483E',
     '#2EA65A',
     '#A94CF4',
